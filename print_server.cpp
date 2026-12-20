@@ -1,4 +1,5 @@
 #include "print_server.h"
+#include "esp_task_wdt.h"   // esp_task_wdt_reset()：大作业传输时喂狗
 
 PrintServer::PrintServer(UsbPrinter& printer)
   : _printer(printer),
