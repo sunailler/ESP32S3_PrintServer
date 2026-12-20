@@ -40,6 +40,11 @@ void WebUI::_handleStatus() {
   json += "\"ready\":" + String(_printer.isReady() ? "true" : "false") + ",";
   json += "\"manufacturer\":\"" + _printer.getManufacturer() + "\",";
   json += "\"product\":\"" + _printer.getProduct() + "\",";
+  json += "\"driverHint\":\"" + _printer.getDriverHint() + "\",";
+  json += "\"hostBased\":" + String(_printer.isHostBased() ? "true" : "false") + ",";
+  json += "\"portStatus\":\"" + _printer.getPortStatusText() + "\",";
+  json += "\"ioErrors\":" + String(_printer.getIoErrors()) + ",";
+  json += "\"chunkSize\":" + String(_printer.getChunkSize()) + ",";
   json += "\"state\":\"" + String((int)_printer.getState()) + "\"";
   json += "},";
 
@@ -52,6 +57,8 @@ void WebUI::_handleStatus() {
 
   json += "\"stats\":{";
   json += "\"totalJobs\":" + String(_printSvr.getTotalJobs()) + ",";
+  json += "\"failedJobs\":" + String(_printSvr.getFailedJobs()) + ",";
+  json += "\"lastError\":\"" + _printSvr.getLastError() + "\",";
   json += "\"totalBytes\":" + String(_printSvr.getTotalBytes()) + ",";
   json += "\"uptime\":" + String(millis() / 1000) + ",";
   json += "\"freeHeap\":" + String(ESP.getFreeHeap()) + ",";
@@ -175,6 +182,18 @@ String WebUI::_generatePage() {
         <span class="status-label">Model</span>
         <span id="prn-model" class="status-value">—</span>
       </div>
+      <div class="status-row">
+        <span class="status-label">Port Status</span>
+        <span id="prn-port" class="status-value">—</span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">USB Chunk</span>
+        <span id="prn-chunk" class="status-value">—</span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">IO Errors</span>
+        <span id="prn-ioerr" class="status-value">0</span>
+      </div>
       <div id="job-section" style="display:none;">
         <div class="status-row">
           <span class="status-label">Print Job</span>
@@ -235,29 +254,38 @@ String WebUI::_generatePage() {
         <span class="status-label">Total Jobs</span>
         <span id="sys-jobs" class="status-value">0</span>
       </div>
+      <div class="status-row">
+        <span class="status-label">Failed Jobs</span>
+        <span id="sys-failed" class="status-value">0</span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Last Error</span>
+        <span id="sys-lasterr" class="status-value">—</span>
+      </div>
       <div class="btn-row">
         <button class="btn btn-danger btn-sm" onclick="restart()">Restart Device</button>
       </div>
     </div>
 
-    <!-- Mac 設定指引 -->
+    <!-- 驱动设置指引（HP M1136）-->
     <div class="card">
-      <h2>Mac Setup Guide</h2>
-      <div style="color:#94a3b8; font-size:0.9rem; line-height:1.6;">
-        <p>1. Open <b>System Settings</b> &rarr; <b>Printers & Scanners</b></p>
-        <p>2. Click <b>Add Printer</b></p>
-        <p>3. Select <b>IP</b> tab</p>
-        <p>4. Protocol: <b>HP Jetdirect - Socket</b></p>
-        <p>5. Address: <b><span id="setup-addr">—</span></b></p>
-        <p>6. Queue: leave empty</p>
-        <p>7. Name: <b>Brother HL-1110 WiFi</b></p>
-        <p>8. Use/Driver: <b>Select Software</b> &rarr; search <b>Brother HL-1110</b></p>
-        <p style="margin-top:8px; color:#fde68a;">If "Brother HL-1110" is not listed, download the driver from Brother's website first.</p>
+      <h2>驱动设置（HP LaserJet M1136）</h2>
+      <div style="color:#94a3b8; font-size:0.9rem; line-height:1.7;">
+        <p><b>Windows</b></p>
+        <p>1. 装 HP M1130/M1210 官方驱动（先 USB 直连装一次也行）</p>
+        <p>2. 设备和打印机 &rarr; 添加打印机 &rarr; 我需要的打印机不在列表中</p>
+        <p>3. 通过 TCP/IP 地址添加，地址 <b><span id="setup-addr">—</span></b>，端口 <b>9100</b>（RAW）</p>
+        <p>4. 驱动选 <b>HP LaserJet Professional M1130/M1210 MFP Series</b></p>
+        <p style="margin-top:10px;"><b>macOS</b></p>
+        <p>M1136 是 ZJS 主机渲染机型，系统没有自带驱动。先装 foo2zjs/foo2xqx，
+           在本机建 CUPS 队列，输出指向 <code>socket://&lt;本机IP&gt;:9100</code>。</p>
+        <p style="margin-top:8px; color:#fde68a;">本桥只做透传、不做光栅化：驱动必须装在
+           有渲染能力的电脑上。扫描功能不支持。</p>
       </div>
     </div>
 
     <div class="footer">
-      ESP32-S3 WiFi Print Server v1.0
+      ESP32-S3 WiFi Print Server v1.1 (HP M1136)
     </div>
   </div>
 
@@ -280,6 +308,12 @@ String WebUI::_generatePage() {
           }
           document.getElementById('prn-model').textContent =
             d.printer.product || '—';
+          document.getElementById('prn-port').textContent =
+            d.printer.portStatus || '—';
+          document.getElementById('prn-chunk').textContent =
+            d.printer.chunkSize ? (d.printer.chunkSize / 1024) + ' KB' : '—';
+          document.getElementById('prn-ioerr').textContent =
+            d.printer.ioErrors || 0;
 
           // Job
           const js = document.getElementById('job-section');
@@ -322,6 +356,8 @@ String WebUI::_generatePage() {
           document.getElementById('sys-psram').textContent =
             (d.stats.freePsram / 1024).toFixed(0) + ' KB';
           document.getElementById('sys-jobs').textContent = d.stats.totalJobs;
+          document.getElementById('sys-failed').textContent = d.stats.failedJobs || 0;
+          document.getElementById('sys-lasterr').textContent = d.stats.lastError || '—';
         })
         .catch(e => console.error('Status fetch error:', e));
     }
