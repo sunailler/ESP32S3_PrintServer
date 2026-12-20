@@ -1,14 +1,17 @@
 // ============================================================
 //  ESP32-S3 WiFi Print Server
-//  讓 Brother HL-1110 透過 WiFi 從 Mac 列印
+//  讓 HP LaserJet Pro M1136（或 Brother HL-1110）變成 WiFi 印表機
 //
 //  硬體：ESP32-S3-N16R8（16MB Flash / 8MB PSRAM）
 //  原理：ESP32-S3 USB Host → 印表機
-//        WiFi Raw Socket (Port 9100) ← Mac
+//        WiFi Raw Socket (Port 9100) ← PC / NAS / 樹莓派
 //        mDNS 自動發現 + Web 管理介面 + OTA
 //
-//  作者：MassTang
-//  日期：2026-05
+//  注意：M1136 是 ZJS 主機渲染機型（無 PCL/PS），
+//        本機只做透傳，光柵化由電腦端驅動完成。
+//
+//  原作者：MassTang（2026-05，Brother HL-1110 版）
+//  本版：新增 HP LaserJet M1136 支援（v1.1）
 // ============================================================
 
 #include <WiFi.h>
@@ -117,10 +120,10 @@ void setup() {
   delay(1000);
 
   Serial.println();
-  Serial.println("╔══════════════════════════════════════╗");
-  Serial.println("║   ESP32-S3 WiFi Print Server v1.0   ║");
-  Serial.println("║   Brother HL-1110                    ║");
-  Serial.println("╚══════════════════════════════════════╝");
+  Serial.println("╔═══════════════════════════════════════════╗");
+  Serial.println("║   ESP32-S3 WiFi Print Server v1.1        ║");
+  Serial.println("║   HP LaserJet Pro M1136 MFP              ║");
+  Serial.println("╚═══════════════════════════════════════════╝");
   Serial.println();
 
   // LED
@@ -186,6 +189,12 @@ void setup() {
   Serial.println("  系統就緒！");
   if (wifiMgr.isConnected()) {
     Serial.printf("  列印位址: socket://%s:%d\n", wifiMgr.getIP().c_str(), RAW_SOCKET_PORT);
+    if (usbPrinter.isConnected()) {
+      Serial.printf("  印表機: %s\n", usbPrinter.getProduct().c_str());
+      Serial.printf("  驅動提示: %s\n", usbPrinter.getDriverHint().c_str());
+    } else {
+      Serial.println("  印表機: 未連接（請插好 USB 並確認 OTG/帶供電 HUB）");
+    }
     Serial.printf("  管理介面: http://%s.local\n", MDNS_HOSTNAME);
   } else {
     Serial.printf("  請連線 WiFi '%s' 進行設定\n", AP_SSID);
