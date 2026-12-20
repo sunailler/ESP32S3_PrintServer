@@ -33,7 +33,7 @@ static const PrinterModelInfo kModels[] = {
     false,
     false,
     16384
-  }
+  },
   // 说明：M1132 / M1212nf / M1213 / M1216 与 M1136 共用 03F0:042A 这一族 PID，
   //       命中下面这条即按 M1130/M1210 系列处理。
 };
