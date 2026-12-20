@@ -4,6 +4,9 @@ Turn a USB-only printer into a wireless network printer using an ESP32-S3 dev bo
 
 > 用一塊 ESP32-S3 開發板，讓只有 USB 的印表機變成 WiFi 無線印表機。
 
+**本分支（v1.1）新增 HP LaserJet Pro M1136 MFP 支援** —— M1136 是 ZJS 主機渲染機型（無 PCL/PS），
+適配要点、装机步骤与排错表见 **[docs/HP-M1136.md](docs/HP-M1136.md)**。
+
 <p align="center">
   <img src="images/setup.jpg" width="600" alt="ESP32-S3 connected to Brother HL-1110">
 </p>
@@ -22,7 +25,9 @@ This project turns an **ESP32-S3** into a transparent WiFi-to-USB print bridge. 
 [Computer] ~~~WiFi~~~ [ESP32-S3] ---USB--- [Printer]
 ```
 
-Originally built for the **Brother HL-1110**, but should work with any USB printer that supports standard USB Printer Class (most do).
+Originally built for the **Brother HL-1110**, now also validated for the **HP LaserJet Pro M1136 MFP** (`03F0:042A`, composite printer+scanner device, ZJS host-based).
+
+It is a transparent bridge: whatever the host driver renders is forwarded byte-for-byte. Host-based printers (HP M1136, Brother HL-1110) therefore **need a driver on the computer** — see [docs/HP-M1136.md](docs/HP-M1136.md).
 
 ## Features
 
@@ -31,9 +36,13 @@ Originally built for the **Brother HL-1110**, but should work with any USB print
 - **Auto WiFi Setup** — Boots into AP mode on first run; connect and configure via browser
 - **mDNS Discovery** — Access via `hl1110.local` instead of memorizing IP addresses
 - **OTA Updates** — Update firmware wirelessly from Arduino IDE
-- **PSRAM Buffer** — 512KB print buffer in PSRAM handles large print jobs
+- **Streaming transfer** — no whole-job buffering; 16 KB USB chunks with a reused transfer buffer
+- **Composite USB device support** — scores printer interfaces, skips IEEE 1284.4 / scanner interfaces (needed for HP M1136)
+- **Model table** — VID/PID → model name, quirks, driver hint (`printer_models.cpp`)
+- **Bidirectional status** — reads Bulk IN status bytes and `GET_PORT_STATUS` (paper empty / error)
+- **Job boundaries** — `beginJob()` / `endJob()` with endpoint-halt recovery
 - **Auto Reconnect** — Automatically reconnects to WiFi if connection drops
-- **Watchdog Timer** — Auto-recovers from crashes
+- **Watchdog Timer** — Auto-recovers from crashes (fed during long transfers)
 
 ## Hardware Required
 
@@ -155,6 +164,7 @@ ESP32S3_PrintServer/
 ├── ESP32S3_PrintServer.ino   # Main sketch — setup & loop
 ├── config.h                  # All configuration constants
 ├── usb_printer.h / .cpp      # USB Host driver for printer class devices
+├── printer_models.h / .cpp   # VID/PID → model, quirks, driver hint
 ├── wifi_manager.h / .cpp     # WiFi STA/AP management with NVS persistence
 ├── print_server.h / .cpp     # Raw Socket server (port 9100)
 ├── web_ui.h / .cpp           # Web dashboard (HTML/CSS/JS embedded)
@@ -205,13 +215,24 @@ ESP32S3_PrintServer/
 - Use **HP Jetdirect - Socket** protocol (not IPP or LPD)
 - Select the correct printer driver (e.g., Brother HL-1110, not Generic PostScript)
 
+## Supported Models
+
+| Model | USB ID | Notes |
+|---|---|---|
+| HP LaserJet Pro M1136 MFP | `03F0:042A` | ZJS host-based, composite device; see [docs/HP-M1136.md](docs/HP-M1136.md) |
+| Brother HL-1110 | `04F9:002D` | original target |
+| any other USB Printer Class device | — | generic fallback, uses the host driver as-is |
+
 ## Adapting for Other Printers
 
 This project should work with most USB printers that implement the standard USB Printer Class (bInterfaceClass = 0x07). To adapt:
 
-1. In `usb_printer.cpp`, update the VID/PID identification in `_openDevice()` for your printer model
+1. Add a row to `printer_models.cpp` (VID, PID, name, `hostBased`, `readStatus`, `zlpAtEndOfJob`, `chunkSize`)
 2. In `config.h`, update `PRINTER_NAME` and `MDNS_HOSTNAME`
 3. On your computer, select the correct driver for your printer model
+
+> Host-based (GDI/ZJS) printers such as the HP M1136 have **no PCL/PostScript**: the bridge cannot make them print
+> from a system that lacks a driver. AirPrint/Mopria will not work either — rendering must happen on a PC/Mac/NAS.
 
 ## Configuration
 
